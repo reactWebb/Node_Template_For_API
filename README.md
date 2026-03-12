@@ -1,10 +1,10 @@
 Example API
 
 GET
-https://your-project.vercel.app/api/users
+https://your-project.app/api/users
 
 POST
-https://your-project.vercel.app/api/users
+https://your-project.app/api/users
 
 {
   "name": "Akash",
