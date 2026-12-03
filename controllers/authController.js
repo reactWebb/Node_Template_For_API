@@ -2,26 +2,43 @@ import db from "../config/db.js";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export const register = async (req, res) => {
 
     try {
 
-        const { name, email, password } = req.body;
+        const { name, email, password } = req.body || {};
+
+        if (!name || !email || !password) {
+            return res.status(400).json({ message: "Name, email and password are required" });
+        }
+        if (!EMAIL_RE.test(email)) {
+            return res.status(400).json({ message: "Invalid email" });
+        }
+        if (password.length < 6) {
+            return res.status(400).json({ message: "Password must be at least 6 characters" });
+        }
 
         const hashedPassword = await bcrypt.hash(password, 10);
 
-        await db.query(
-            "INSERT INTO users (name,email,password) VALUES (?,?,?)",
-            [name, email, hashedPassword]
+        const [result] = await db.query(
+            "INSERT INTO users (name, email, password) VALUES (?, ?, ?)",
+            [name.trim(), email.trim().toLowerCase(), hashedPassword]
         );
 
-        res.json({
-            message: "User registered"
+        res.status(201).json({
+            message: "User registered",
+            user: { id: result.insertId, name: name.trim(), email: email.trim().toLowerCase() }
         });
 
     } catch (error) {
 
-        res.status(500).json({ error: error.message });
+        if (error.code === "ER_DUP_ENTRY") {
+            return res.status(409).json({ message: "Email already registered" });
+        }
+        console.error(error);
+        res.status(500).json({ message: "Server error" });
 
     }
 
@@ -32,15 +49,20 @@ export const login = async (req, res) => {
 
     try {
 
-        const { email, password } = req.body;
+        const { email, password } = req.body || {};
+
+        if (!email || !password) {
+            return res.status(400).json({ message: "Email and password are required" });
+        }
 
         const [rows] = await db.query(
-            "SELECT * FROM users WHERE email=?",
-            [email]
+            "SELECT id, name, email, password FROM users WHERE email = ?",
+            [email.trim().toLowerCase()]
         );
 
+        // Same message for wrong email or password, so emails can't be guessed
         if (rows.length === 0) {
-            return res.status(404).json({ message: "User not found" });
+            return res.status(401).json({ message: "Invalid email or password" });
         }
 
         const user = rows[0];
@@ -48,7 +70,7 @@ export const login = async (req, res) => {
         const match = await bcrypt.compare(password, user.password);
 
         if (!match) {
-            return res.status(401).json({ message: "Invalid password" });
+            return res.status(401).json({ message: "Invalid email or password" });
         }
 
         const token = jwt.sign(
@@ -58,12 +80,14 @@ export const login = async (req, res) => {
         );
 
         res.json({
-            token
+            token,
+            user: { id: user.id, name: user.name, email: user.email }
         });
 
     } catch (error) {
 
-        res.status(500).json({ error: error.message });
+        console.error(error);
+        res.status(500).json({ message: "Server error" });
 
     }
 
